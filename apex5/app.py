@@ -1,4 +1,4 @@
-"""Menu-bar app: keeps the Apex 5 OLED showing a clock, now playing, or CPU.
+"""Menu-bar app: keeps the Apex OLED showing a clock, now playing, or CPU.
 
 Run with `apex menubar` (or `python -m apex5.app`).
 
@@ -573,9 +573,10 @@ class ApexApp(rumps.App):
                 logging.getLogger("apex5.app").info("keyboard: %s", e)
             self.set_status("Keyboard: not connected")
             return False
-        logging.getLogger("apex5.app").info("keyboard connected")
+        logging.getLogger("apex5.app").info("keyboard connected: %s", self.kb.model.name)
         threading.Thread(target=keyswap.apply, args=(self.settings["swap_alt_win"],), daemon=True).start()
-        self.set_status("Keyboard: connected")
+        m = self.kb.model
+        self.set_status(f"{m.name}: connected" + ("" if m.tested else " (untested model)"))
         self.restore_lighting()
         return True
 

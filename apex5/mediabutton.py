@@ -27,7 +27,7 @@ from AppKit import NSEvent
 from ApplicationServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
 from Foundation import NSArray, NSDictionary
 
-from .device import APEX5_PID, VID
+from .device import SUPPORTED_PIDS, VID
 
 log = logging.getLogger("apex5.button")
 
@@ -95,10 +95,11 @@ class MediaButton:
     def _hid_thread(self):
         mgr = _iokit.IOHIDManagerCreate(None, 0)
         match = NSArray.arrayWithArray_([
-            # consumer controls: media button + volume roller
-            {"VendorID": VID, "ProductID": APEX5_PID, "PrimaryUsagePage": 0x0C, "PrimaryUsage": 0x01},
-            # keyboard: to tell an Apex nav-key press from the Mac's own Fn+arrow etc.
-            {"VendorID": VID, "ProductID": APEX5_PID, "PrimaryUsagePage": 0x01, "PrimaryUsage": 0x06},
+            {"VendorID": VID, "ProductID": pid, "PrimaryUsagePage": page, "PrimaryUsage": usage}
+            for pid in SUPPORTED_PIDS
+            # consumer controls (media button + volume roller), and the keyboard itself
+            # (to tell an Apex nav-key press from the Mac's own Fn+arrow etc.)
+            for page, usage in ((0x0C, 0x01), (0x01, 0x06))
         ])
         _iokit.IOHIDManagerSetDeviceMatchingMultiple(mgr, objc.pyobjc_id(match))
         _iokit.IOHIDManagerRegisterInputValueCallback(mgr, self._cb, None)

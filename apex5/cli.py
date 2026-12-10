@@ -80,13 +80,18 @@ def cmd_install_app(_args):
 def cmd_devices(_args):
     import hid
 
-    from .device import APEX5_PID, CONTROL_INTERFACE, VID
+    from .device import CONTROL_INTERFACE, MODELS, VID
     devs = hid.enumerate(VID, 0)
     if not devs:
         print("no SteelSeries (0x1038) HID devices found")
         return
     for d in sorted(devs, key=lambda d: (d["product_id"], d["interface_number"], d["usage_page"])):
-        note = "  <- OLED + RGB" if (d["product_id"], d["interface_number"]) == (APEX5_PID, CONTROL_INTERFACE) else ""
+        model = MODELS.get(d["product_id"])
+        note = ""
+        if model and d["interface_number"] == CONTROL_INTERFACE:
+            note = f"  <- {model.name}: OLED + RGB" + ("" if model.tested else " (untested model)")
+        elif not model and d["interface_number"] == 0:
+            note = "  (not a supported model)"
         print(f"pid=0x{d['product_id']:04X}  iface={d['interface_number']:>2}  "
               f"usage_page=0x{d['usage_page']:04X}  usage=0x{d['usage']:04X}  "
               f"{d['product_string'] or ''}{note}")
@@ -100,7 +105,7 @@ def cmd_keys(_args):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="apex", description="SteelSeries Apex 5 RGB + OLED control")
+    p = argparse.ArgumentParser(prog="apex", description="SteelSeries Apex RGB + OLED control (Apex 5, 7, Pro)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     c = sub.add_parser("color", aliases=["colour"], help="set key colours")

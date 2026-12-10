@@ -101,3 +101,11 @@ def test_spare_keys_table():
     assert len(set(codes)) == len(codes)
     assert set(actions.DEFAULTS) == set(actions.SPARE_KEYS)
     assert all(a in actions.ACTIONS for a in actions.DEFAULTS.values() if a)
+
+
+def test_supported_models():
+    from apex5.device import APEX5_PID, MODELS, SUPPORTED_PIDS
+    assert APEX5_PID in SUPPORTED_PIDS and MODELS[APEX5_PID].tested
+    assert {0x1612, 0x1618, 0x1610, 0x1614} <= set(SUPPORTED_PIDS)
+    assert all(m.pid == pid for pid, m in MODELS.items())
+    assert MODELS[0x1618].tkl and not MODELS[APEX5_PID].tkl
