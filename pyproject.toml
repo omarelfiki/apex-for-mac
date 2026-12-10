@@ -1,0 +1,19 @@
+[project]
+name = "apex5"
+version = "1.0"
+description = "Control SteelSeries Apex 5 per-key RGB and OLED on macOS without SteelSeries GG"
+requires-python = ">=3.10"
+dependencies = ["hidapi>=0.14", "pillow>=10.1", "rumps>=0.4", "psutil>=5.9", "pyobjc-framework-Quartz", "pyobjc-framework-ApplicationServices"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+apex = "apex5.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["apex5"]
