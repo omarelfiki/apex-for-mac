@@ -1,6 +1,6 @@
 [project]
 name = "apex-mac"
-version = "1.0.0"
+version = "1.0.1"
 description = "Control SteelSeries Apex 5 per-key RGB and OLED on macOS without SteelSeries GG"
 requires-python = ">=3.10"
 license = "MIT"
