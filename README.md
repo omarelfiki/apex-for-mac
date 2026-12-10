@@ -6,13 +6,13 @@ Control a **SteelSeries Apex 5** (and, untested, Apex 7 / Apex Pro) keyboard on 
 
 ## Requirements
 
-|                              |                                                                                                                                      |
-|------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
+|                              |                                                                                                                                                   |
+|------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Keyboard**                 | SteelSeries Apex 5, connected by USB. Apex 7 / 7 TKL / Pro / Pro TKL (original) should also work; see [Supported keyboards](#supported-keyboards) |
-| **Mac**                      | macOS 14 or later, Apple Silicon (built and tested on macOS 27)                                                                      |
-| **Python**                   | 3.10+ *framework build* (Homebrew `python@3.x` or python.org). Apex.app embeds it, so Python from conda/pyenv won't work for the app |
-| **Xcode Command Line Tools** | `xcode-select --install`. Needed for `clang` and `codesign` when building Apex.app                                                   |
-| **SteelSeries GG**           | Should be **quit**. It controls the same interface and the two will conflict                                                         |
+| **Mac**                      | macOS 14 or later, Apple Silicon (built and tested on macOS 27)                                                                                   |
+| **Python**                   | 3.10+ *framework build* (Homebrew `python@3.x` or python.org). Apex.app embeds it, so Python from conda/pyenv won't work for the app              |
+| **Xcode Command Line Tools** | `xcode-select --install`. Needed for `clang` and `codesign` when building Apex.app                                                                |
+| **SteelSeries GG**           | Should be **quit**. It controls the same interface and the two will conflict                                                                      |
 
 Python dependencies (installed for you): `hidapi`, `pillow`, `rumps`, `psutil`, and PyObjC (`Quartz`, `ApplicationServices`, `EventKit`).
 
@@ -128,3 +128,11 @@ apex install-app                   build ~/Applications/Apex.app
 .venv/bin/pip install -e '.[dev]'
 .venv/bin/python -m pytest
 ```
+
+## Contributing
+
+Bug reports, reports from owners of untested models, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE). Not affiliated with or endorsed by SteelSeries.

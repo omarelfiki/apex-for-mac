@@ -3,6 +3,9 @@ name = "apex5"
 version = "1.0"
 description = "Control SteelSeries Apex 5 per-key RGB and OLED on macOS without SteelSeries GG"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+readme = "README.md"
 dependencies = ["hidapi>=0.14", "pillow>=10.1", "rumps>=0.4", "psutil>=5.9", "pyobjc-framework-Quartz", "pyobjc-framework-ApplicationServices", "pyobjc-framework-EventKit"]
 
 [project.optional-dependencies]
