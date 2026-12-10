@@ -1,5 +1,5 @@
 [project]
-name = "apex5"
+name = "apex-mac"
 version = "1.0.0"
 description = "Control SteelSeries Apex 5 per-key RGB and OLED on macOS without SteelSeries GG"
 requires-python = ">=3.10"
