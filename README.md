@@ -48,7 +48,9 @@ Run `apex devices` to see what's plugged in and whether it's recognised.
 ### Lighting
 - Per-key RGB: set every key, single keys, or groups (`wasd`, `arrows`, `fkeys`, `numpad`, …)
 - Menu presets: solid colours, **Rainbow**, **Gaming** (WASD + arrows), Off, a **custom colour picker**, or hand control back to the keyboard's built-in lighting
+- **Key glow**: keys light up white while pressed and fade back to their colour, on top of any preset. Only the key code is used, for the light; keystrokes are never logged or stored
 - **Shortcut hints**: hold ⌘, ⌃ or ⌥ and the keys that complete a shortcut in the app in front light up red. The shortcuts are read from that app's menu bar
+- The keyboard (lights and OLED) turns off when the display or Mac sleeps and comes back on wake. You can turn this off under Lighting
 - Colours are sent again automatically after sleep or after unplugging the keyboard
 
 ### OLED screen
@@ -117,6 +119,7 @@ apex install-app                   build ~/Applications/Apex.app
 
 ## Notes
 
+- **Lighting isn't saved to the keyboard.** Colours set by this tool stay until the keyboard loses power, by being unplugged or when the Mac restarts. After that, until Apex.app sets them again, the keyboard shows the lighting profile stored in it, usually SteelSeries' default. You'll see it at the login screen, before Apex.app starts, and on other computers. Writing a new profile into the keyboard's memory needs SteelSeries GG. **Lighting ▸ Keyboard's own lighting** (or `apex color reset`) switches back to that stored profile at any time.
 - **Settings and logs** are in `~/.config/apex5/`: `app.json` (settings), `colors.json` (current key colours), `menubar.log`.
 - **Code changes** in `apex5/` take effect when you quit and reopen Apex.app, with no rebuild. Rebuilding with `apex install-app` re-signs the app, and macOS may ask for its permissions again.
 - **Weather** sends only the city name you enter, and its coordinates, to open-meteo.com. It updates every 15 minutes.

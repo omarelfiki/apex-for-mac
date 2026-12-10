@@ -39,6 +39,9 @@ BUTTON_CYCLE = ["nowplaying", "clock", "calendar", "weather", "system"]  # what 
 FLASH_SECONDS = 0.8
 VOLUME_SECONDS = 1.5
 HINT_COLOUR = (255, 0, 0)
+GLOW_COLOUR = (255, 255, 255)
+GLOW_FADE = 0.5   # seconds for a released key to fade back to its colour
+GLOW_FPS = 40
 HINT_DELAY = 0.15  # hold a modifier this long before keys light up (avoids flicker on quick ⌘C)
 VOLUME_READ_DELAY = 0.04  # let macOS apply the roller step before reading
 AX_RETRY = 3.0
@@ -73,7 +76,8 @@ def load_settings():
     s = {"mode": "nowplaying", "restore_lighting": True, "button_cycle": True, "meeting_alerts": True,
          "weather_place": None,
          "lighting": None, "shortcut_hints": True,
-         "spare_keys": dict(actions.DEFAULTS), "spare_apps": {}, "swap_alt_win": True}
+         "spare_keys": dict(actions.DEFAULTS), "spare_apps": {}, "swap_alt_win": True,
+         "sleep_with_display": True, "key_glow": True}
     try:
         s.update(json.loads(settings_path().read_text()))
     except (FileNotFoundError, ValueError):
@@ -103,6 +107,7 @@ class ApexApp(rumps.App):
         self.last_cpu_sample = 0.0
         psutil.cpu_percent(None)  # prime the counter
         self.flash = None  # (text, until) shown briefly after a double-tap
+        self.dark = False  # keyboard blanked because the display / Mac is asleep
         self.checks_dirty = False
         self.last_ax_try = 0.0
 
@@ -142,8 +147,11 @@ class ApexApp(rumps.App):
         self.custom_item = rumps.MenuItem("Custom colour…", callback=self.pick_colour)
         self.onboard_item = rumps.MenuItem("Keyboard's own lighting", callback=self.hand_back_lighting)
         self.hints_item = rumps.MenuItem("Light shortcut keys while holding ⌘ ⌃ ⌥", callback=self.toggle_hints)
+        self.glow_item = rumps.MenuItem("Keys light up white when pressed", callback=self.toggle_glow)
         self.restore_item = rumps.MenuItem("Restore after sleep / reconnect", callback=self.toggle_restore)
-        for item in (self.custom_item, self.onboard_item, rumps.separator, self.hints_item, self.restore_item,
+        self.sleep_item = rumps.MenuItem("Turn off when the display sleeps", callback=self.toggle_sleep)
+        for item in (self.custom_item, self.onboard_item, rumps.separator, self.hints_item, self.glow_item, self.sleep_item,
+                     self.restore_item,
                      rumps.MenuItem("Resend lighting now", callback=lambda _: self.restore_lighting(force=True))):
             self.lighting_menu.add(item)
         self._colour_target = ColourTarget.alloc().initWithApp_(self)
@@ -183,6 +191,13 @@ class ApexApp(rumps.App):
         self.hint_send_lock = threading.Lock()  # keeps light-up/restore sends in order
         self.button = MediaButton(self.cycle_screen, self.on_volume_key, self.on_flags, self.on_key)
         self.button.watch_usages = {u for _l, _c, u, apex_only in actions.SPARE_KEYS.values() if apex_only}
+        self.hint_keys = set()     # keys lit red by the current shortcut hint
+        self.glow = {}             # key code -> None while held, release time while fading
+        self.glow_lock = threading.Lock()
+        self.glow_evt = threading.Event()
+        self._base = (None, None)  # (colors.json mtime, frame) cache
+        self.button.on_apex_key = self.on_apex_key
+        threading.Thread(target=self._glow_loop, daemon=True).start()
         self.taken_keys = set()  # spare keys whose current press we swallowed
         self.button.enabled = self.settings["button_cycle"]
         self.button.start_hid()
@@ -218,6 +233,8 @@ class ApexApp(rumps.App):
         for key, item in self.mode_items.items():
             item.state = int(key == self.settings["mode"])
         self.restore_item.state = int(self.settings["restore_lighting"])
+        self.sleep_item.state = int(self.settings["sleep_with_display"])
+        self.glow_item.state = int(self.settings["key_glow"])
         self.login_item.state = int(LAUNCH_AGENT.exists())
         self.button_item.state = int(self.settings["button_cycle"])
         self.alerts_item.state = int(self.settings["meeting_alerts"])
@@ -441,7 +458,6 @@ class ApexApp(rumps.App):
 
     def _send_hint(self, combo):
         keys = self.shortcut_cache.keys_for(self.front_pid, combo)
-        frame = rgb.full_frame(rgb.load_state())  # keep the chosen lighting underneath
         lit = set(keys)
         physical = dict(shortcuts.MODIFIER_KEYS)
         if self.settings["swap_alt_win"]:  # ⌘ is on the Alt keys, ⌥ on the Win keys
@@ -449,10 +465,9 @@ class ApexApp(rumps.App):
         for mod in combo:
             for name in physical[mod]:
                 lit.update(rgb.resolve_keys(name))
-        for code in lit:
-            frame[code] = HINT_COLOUR
+        self.hint_keys = lit
         try:
-            self.kb.send_feature(rgb.build_direct_packet(frame))
+            self.kb.send_feature(rgb.build_direct_packet(self._lit_frame(time.monotonic())))
         except (OSError, AttributeError):
             pass
 
@@ -463,12 +478,81 @@ class ApexApp(rumps.App):
 
     def _send_restore(self):
         try:
+            self.hint_keys = set()
             if self.settings["lighting"] == "onboard":
                 self.kb.write(rgb.build_onboard_packet())
             else:
-                self.kb.send_feature(rgb.build_direct_packet(rgb.full_frame(rgb.load_state())))
+                self.kb.send_feature(rgb.build_direct_packet(self._lit_frame(time.monotonic())))
         except (OSError, AttributeError):
             pass
+
+    # --- key glow: pressed keys light up white, then fade back --------------
+    def base_frame(self):
+        """The chosen lighting (colors.json), re-read only when it changes."""
+        try:
+            mtime = rgb.state_path().stat().st_mtime_ns
+        except FileNotFoundError:
+            mtime = None
+        if self._base[0] != mtime or self._base[1] is None:
+            self._base = (mtime, rgb.full_frame(rgb.load_state()))
+        return self._base[1]
+
+    def _lit_frame(self, now):
+        """Chosen lighting + red shortcut hints + white key glow."""
+        frame = dict(self.base_frame())
+        for code in self.hint_keys:
+            frame[code] = HINT_COLOUR
+        with self.glow_lock:
+            glow = dict(self.glow)
+        for code, released in glow.items():
+            if code not in frame:
+                continue
+            k = 1.0 if released is None else max(0.0, 1.0 - (now - released) / GLOW_FADE)
+            frame[code] = tuple(round(c + (w - c) * k) for c, w in zip(frame[code], GLOW_COLOUR))
+        return frame
+
+    def on_apex_key(self, usage, down):
+        """Every Apex key press/release (HID thread). Only the key code is kept, briefly."""
+        if not self.settings["key_glow"] or self.settings["lighting"] == "onboard" or self.dark:
+            return
+        with self.glow_lock:
+            if down:
+                self.glow[usage] = None
+            elif usage in self.glow:
+                self.glow[usage] = time.monotonic()
+        self.glow_evt.set()
+
+    def _glow_loop(self):
+        while True:
+            self.glow_evt.wait()
+            self.glow_evt.clear()
+            while True:
+                now = time.monotonic()
+                with self.hint_send_lock:
+                    if self.kb and not self.dark:
+                        try:
+                            self.kb.send_feature(rgb.build_direct_packet(self._lit_frame(now)))
+                        except (OSError, AttributeError):
+                            pass
+                with self.glow_lock:  # forget keys that finished fading
+                    for code, released in list(self.glow.items()):
+                        if released is not None and now - released >= GLOW_FADE:
+                            del self.glow[code]
+                    if not self.glow:
+                        break
+                    animating = any(r is not None for r in self.glow.values())
+                if animating:
+                    time.sleep(1 / GLOW_FPS)
+                else:  # only held keys: nothing changes until the next press/release
+                    self.glow_evt.wait()
+                    self.glow_evt.clear()
+            # all keys have faded: send the plain lighting once more
+            with self.hint_send_lock:
+                if self.kb and not self.dark and self.settings["lighting"] != "onboard":
+                    try:
+                        self.kb.send_feature(rgb.build_direct_packet(self._lit_frame(time.monotonic())))
+                    except (OSError, AttributeError):
+                        pass
 
     def hand_back_lighting(self, _):
         self.settings["lighting"] = "onboard"
@@ -515,6 +599,16 @@ class ApexApp(rumps.App):
 
     def set_mode(self, item):
         self.settings["mode"] = item._mode
+        self.save_settings()
+        self.refresh_checks()
+
+    def toggle_glow(self, _):
+        self.settings["key_glow"] = not self.settings["key_glow"]
+        self.save_settings()
+        self.refresh_checks()
+
+    def toggle_sleep(self, _):
+        self.settings["sleep_with_display"] = not self.settings["sleep_with_display"]
         self.save_settings()
         self.refresh_checks()
 
@@ -577,8 +671,45 @@ class ApexApp(rumps.App):
         threading.Thread(target=keyswap.apply, args=(self.settings["swap_alt_win"],), daemon=True).start()
         m = self.kb.model
         self.set_status(f"{m.name}: connected" + ("" if m.tested else " (untested model)"))
-        self.restore_lighting()
+        if self.dark:
+            self.send_dark()  # reconnected while asleep (e.g. after a system wake): stay off
+        else:
+            self.restore_lighting()
         return True
+
+    # --- sleep ---------------------------------------------------------------
+    @staticmethod
+    def display_asleep():
+        return bool(Quartz.CGDisplayIsAsleep(Quartz.CGMainDisplayID()))
+
+    def send_dark(self):
+        """Blank the OLED and turn every key off."""
+        if not self.kb:
+            return
+        with self.hint_send_lock:
+            try:
+                self.kb.send_feature(image_to_report(blank()))
+                self.kb.send_feature(rgb.build_direct_packet({code: (0, 0, 0) for _n, code, _a in rgb.KEYS}))
+            except OSError:
+                self.drop_device()
+        self.last_frame = None
+
+    def go_dark(self, why):
+        if self.dark or not self.settings["sleep_with_display"]:
+            return
+        logging.getLogger("apex5.app").info("keyboard off (%s)", why)
+        self.dark = True
+        self.send_dark()
+
+    def wake_up(self):
+        if not self.dark:
+            return
+        logging.getLogger("apex5.app").info("keyboard on (display awake)")
+        self.dark = False
+        self.last_frame = None  # the next tick redraws the OLED
+        with self.hint_send_lock:
+            if self.kb:
+                self._send_restore()
 
     def restore_lighting(self, force=False):
         if not (force or self.settings["restore_lighting"]):
@@ -656,6 +787,10 @@ class ApexApp(rumps.App):
             self.update_ax_item()
         if not self.ensure_device(now):
             return
+        if self.display_asleep() and self.settings["sleep_with_display"]:
+            self.go_dark("display asleep")
+            return
+        self.wake_up()
         frame = image_to_report(self.render(now))
         if frame == self.last_frame:
             return
@@ -700,6 +835,7 @@ def in_bundle_with_calendar_permission():
 @rumps.events.on_sleep
 def _on_sleep():
     if _APP:
+        _APP.go_dark("Mac going to sleep")  # USB stays powered while asleep, so switch it off first
         _APP.drop_device()
 
 

@@ -84,6 +84,7 @@ class MediaButton:
         self._apex_down_evt = threading.Event()
         self._swallowing = False
         self.watch_usages = set()   # keyboard-page usages to timestamp (keys we may take over)
+        self.on_apex_key = None     # (usage, is_down) for every Apex key; used for lighting only, never logged
         self._key_down_at = {}
         self._key_evt = threading.Event()
         self._cb = _INPUT_CB(self._on_hid_value)  # keep a reference alive
@@ -121,9 +122,15 @@ class MediaButton:
     def _on_hid_value(self, _ctx, _result, _sender, value):
         el = _iokit.IOHIDValueGetElement(value)
         page = _iokit.IOHIDElementGetUsagePage(el)
-        if page == 0x07:  # keyboard: only the keys we were asked to watch, presses only
+        if page == 0x07:  # keyboard
             usage = _iokit.IOHIDElementGetUsage(el)
-            if usage in self.watch_usages and _iokit.IOHIDValueGetIntegerValue(value):
+            down = bool(_iokit.IOHIDValueGetIntegerValue(value))
+            if self.on_apex_key and 0x04 <= usage <= 0xE7:
+                try:
+                    self.on_apex_key(usage, down)
+                except Exception:
+                    log.exception("key light handler failed")
+            if usage in self.watch_usages and down:
                 self._key_down_at[usage] = time.monotonic()
                 self._key_evt.set()
             return
